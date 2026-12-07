@@ -1,10 +1,12 @@
 import argparse
 import csv
+import os
 import re
 import time
 import requests
 from bs4 import BeautifulSoup
 
+CACHE_DIR = "cache"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; Lab4Parser/1.0)"
 }
@@ -38,6 +40,25 @@ def download_page(country):
     except requests.RequestException as error:
         print(f"[{country}] Сетевая ошибка: {error}")
         return None
+
+
+def get_html(country, need_sleep):
+    filename = country.replace(" ", "_") + ".html"
+    cache_path = os.path.join(CACHE_DIR, filename)
+
+    if os.path.exists(cache_path):
+        with open(cache_path, "r", encoding="utf-8") as file:
+            return file.read(), True
+
+    if need_sleep:
+        time.sleep(1)
+
+    html = download_page(country)
+    if html:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        with open(cache_path, "w", encoding="utf-8") as file:
+            file.write(html)
+    return html, False
 
 
 def clean_area(text):
@@ -145,10 +166,13 @@ def main():
         return
 
     results = []
-    for i, country in enumerate(countries):
-        if i > 0:
-            time.sleep(1)
-        html = download_page(country)
+    was_request = False
+
+    for country in countries:
+        html, from_cache = get_html(country, was_request)
+        if not from_cache:
+            was_request = True
+
         if html:
             results.append(parse_country(country, html))
         else:
