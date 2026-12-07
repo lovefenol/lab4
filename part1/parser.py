@@ -1,3 +1,4 @@
+import argparse
 import csv
 import re
 import time
@@ -7,6 +8,13 @@ from bs4 import BeautifulSoup
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; Lab4Parser/1.0)"
 }
+
+
+def get_args():
+    parser = argparse.ArgumentParser(description="Парсер стран с Википедии")
+    parser.add_argument("--input", default="countries.txt", help="Входной файл со странами")
+    parser.add_argument("--output", default="countries_data.csv", help="Выходной CSV-файл")
+    return parser.parse_args()
 
 
 def read_countries(filename):
@@ -129,9 +137,14 @@ def save_csv(rows, filename):
 
 
 def main():
-    countries = read_countries("countries.txt")
-    results = []
+    args = get_args()
+    try:
+        countries = read_countries(args.input)
+    except FileNotFoundError:
+        print(f"Файл не найден: {args.input}")
+        return
 
+    results = []
     for i, country in enumerate(countries):
         if i > 0:
             time.sleep(1)
@@ -141,8 +154,8 @@ def main():
         else:
             results.append([country, "", "", ""])
 
-    save_csv(results, "countries_data.csv")
-    print("Результат сохранён в countries_data.csv")
+    save_csv(results, args.output)
+    print(f"Результат сохранён в {args.output}")
 
 
 if __name__ == "__main__":
