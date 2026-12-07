@@ -1,5 +1,8 @@
+import csv
+import re
 import time
 import requests
+from bs4 import BeautifulSoup
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; Lab4Parser/1.0)"
@@ -29,14 +32,117 @@ def download_page(country):
         return None
 
 
+def clean_area(text):
+    text = text.replace("\xa0", " ")
+    match = re.search(r"(\d[\d,]*(?:\.\d+)?)\s*km", text)
+    if not match:
+        match = re.search(r"(\d[\d,]*(?:\.\d+)?)", text)
+    if not match:
+        return ""
+    number = match.group(1).replace(",", "")
+    return str(round(float(number)))
+
+
+def clean_population(text):
+    text = text.replace("\xa0", " ")
+    text = re.sub(r"\([^)]*\)", "", text)
+
+    million_match = re.search(r"(\d+(?:\.\d+)?)\s*million", text, re.IGNORECASE)
+    if million_match:
+        return str(round(float(million_match.group(1)) * 1_000_000))
+
+    billion_match = re.search(r"(\d+(?:\.\d+)?)\s*billion", text, re.IGNORECASE)
+    if billion_match:
+        return str(round(float(billion_match.group(1)) * 1_000_000_000))
+
+    match = re.search(r"\d[\d,]*", text)
+    if not match:
+        return ""
+    return match.group(0).replace(",", "")
+
+
+def parse_country(country, html):
+    soup = BeautifulSoup(html, "html.parser")
+    infobox = soup.find("table", class_="infobox")
+    if not infobox:
+        print(f"[{country}] Инфобокс не найден")
+        return [country, "", "", ""]
+
+    for tag in infobox.find_all(["sup", "style"]):
+        tag.decompose()
+
+    city = ""
+    area = ""
+    population = ""
+    in_area = False
+    in_population = False
+
+    for row in infobox.find_all("tr"):
+        th = row.find("th")
+        td = row.find("td")
+        th_text = th.get_text(" ", strip=True).lower() if th else ""
+        row_class = " ".join(row.get("class", []))
+        is_subrow = "mergedrow" in row_class or "mergedbottomrow" in row_class or th_text.startswith("•")
+
+        if not city and "capital" in th_text and td:
+            city = td.get_text("\n", strip=True).split("\n")[0].strip()
+
+        if th_text.startswith("area") and not is_subrow:
+            in_area = True
+            in_population = False
+            if td and not area:
+                area = clean_area(td.get_text(" ", strip=True))
+            continue
+
+        if th_text.startswith("population") and not is_subrow:
+            in_population = True
+            in_area = False
+            if td and not population:
+                population = clean_population(td.get_text(" ", strip=True))
+            continue
+
+        if in_area:
+            if is_subrow:
+                if "total" in th_text and td and not area:
+                    area = clean_area(td.get_text(" ", strip=True))
+            else:
+                in_area = False
+
+        if in_population:
+            if is_subrow:
+                if "density" not in th_text and td and not population:
+                    population = clean_population(td.get_text(" ", strip=True))
+            else:
+                in_population = False
+
+    if not city or not area or not population:
+        print(f"[{country}] Часть данных не удалось найти")
+
+    return [country, city, area, population]
+
+
+def save_csv(rows, filename):
+    with open(filename, "w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["country", "city", "area", "population"])
+        writer.writerows(rows)
+
+
 def main():
     countries = read_countries("countries.txt")
+    results = []
+
     for i, country in enumerate(countries):
         if i > 0:
             time.sleep(1)
         html = download_page(country)
         if html:
-            print(f"[{country}] Страница загружена")
+            results.append(parse_country(country, html))
+        else:
+            results.append([country, "", "", ""])
+
+    save_csv(results, "countries_data.csv")
+    print("Результат сохранён в countries_data.csv")
 
 
 if __name__ == "__main__":
